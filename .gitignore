@@ -1,0 +1,5 @@
+bin/
+recordings/
+results/
+*.etl
+*.pcapng
