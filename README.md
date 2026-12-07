@@ -50,3 +50,8 @@ The output is `bin\AO NPC Recorder.exe`.
 - `third_party/AOtomation.Messaging`: the SmokeLounge AOtomation.Messaging library (WTFPL, see `COPYING`),
   used to decode AO messages. One change: `Encoding.Latin1` became `Encoding.GetEncoding(28591)`, so it
   builds for the .NET Framework.
+
+## License
+
+Public domain ([Unlicense](LICENSE)): use it for anything. The bundled AOtomation.Messaging keeps its own
+WTFPL license.
