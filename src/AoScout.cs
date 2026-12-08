@@ -9,6 +9,7 @@
 //   - npc-vendors.tsv   a vendor's stock (ShopUpdate) with the vendor's name;
 //   - npc-combat.tsv    NPC attacks, misses, damage and nanos cast (raw fields, the NPC named);
 //   - npc-dialogs.tsv   also the answer the player chose, from the client half of the connection, matched by time;
+//   - npc-weapons.tsv   each weapon an NPC carries (WeaponItemFullUpdate: owner, item ids 702/703, QL 701);
 //   - a stream that has a gap or starts mid-connection is still read up to where it can be (raw inflate fallback).
 // Only NPC data is written. Player characters are counted, never named; a player in a combat row is written "player".
 // Field meanings for the extras follow modern-anarchy-online (MIT, github.com/dracul89/modern-anarchy-online,
@@ -310,6 +311,9 @@ static class AoScout
     // ---- state shared by the decoders ----
     static readonly Dictionary<int, string> NpcName = new Dictionary<int, string>();
     static readonly HashSet<int> Players = new HashSet<int>();
+    // recording, playfield, owner instance, item id (702), high id (703), QL (701), item instance, time; one row per item instance
+    class WRow { public string Rec, Time; public int Pf, Owner, Lo, Hi, Ql, Inst; }
+    static readonly List<WRow> WeaponRows = new List<WRow>();
     static readonly Dictionary<int, int> NpcPlayfield = new Dictionary<int, int>();
     static readonly Dictionary<int, string> CorpseOf = new Dictionary<int, string>();   // corpse instance -> "deadInstance\tname"
     static int curPf;
@@ -459,6 +463,16 @@ static class AoScout
 
         File.WriteAllText(Path.Combine(outDir, "npc-sightings.tsv"), sight.ToString(), new UTF8Encoding(false));
         File.WriteAllText(Path.Combine(outDir, "npc-dialogs.tsv"), dialog.ToString(), new UTF8Encoding(false));
+        var wsb = new StringBuilder("recording\tplayfield\tnpc_instance\tnpc_name\titem_id\titem_id_high\tql\titem_instance\ttime\n");
+        var wseen = new HashSet<string>();
+        foreach (var w in WeaponRows)
+        {
+            if (Players.Contains(w.Owner)) continue;   // a player's weapon: never written
+            string wn; if (!NpcName.TryGetValue(w.Owner, out wn)) continue;   // owner never seen as an NPC: unknown, skip
+            if (!wseen.Add(w.Rec + "|" + w.Owner + "|" + w.Inst + "|" + w.Lo)) continue;
+            wsb.AppendFormat(Inv, "{0}\t{1}\t{2}\t{3}\t{4}\t{5}\t{6}\t{7}\t{8}\n", w.Rec, w.Pf, w.Owner, San(wn), w.Lo, w.Hi, w.Ql, w.Inst, w.Time);
+        }
+        File.WriteAllText(Path.Combine(outDir, "npc-weapons.tsv"), wsb.ToString(), new UTF8Encoding(false));
         File.WriteAllText(Path.Combine(outDir, "npc-paths.tsv"), paths.ToString(), new UTF8Encoding(false));
         File.WriteAllText(Path.Combine(outDir, "npc-corpses.tsv"), corpses.ToString(), new UTF8Encoding(false));
         File.WriteAllText(Path.Combine(outDir, "npc-loot.tsv"), loot.ToString(), new UTF8Encoding(false));
@@ -517,6 +531,20 @@ static class AoScout
         List<Tuple<long, int, int>> answers, ref int dlg)
     {
         int pf = curPf;
+        // ---- NPC weapons: the server sends each carried weapon item (owner, template ids 702/703, QL 701) ----
+        var wi = m as WeaponItemFullUpdateMessage;
+        if (wi != null)
+        {
+            var st = new Dictionary<int, uint>();
+            foreach (var x in wi.Stats ?? new GameTuple<CharacterStat, uint>[0]) st[(int)x.Value1] = x.Value2;
+            uint lo, hi, ql;
+            if (wi.Owner.Instance != 0 && st.TryGetValue(702, out lo) && lo > 0)
+            {
+                st.TryGetValue(703, out hi); st.TryGetValue(701, out ql);
+                WeaponRows.Add(new WRow { Rec = rec, Pf = wi.PlayfieldId, Owner = wi.Owner.Instance, Lo = (int)lo, Hi = (int)(hi > 0 ? hi : lo), Ql = (int)ql, Inst = wi.Identity.Instance, Time = t });
+            }
+            return;
+        }
         // ---- NPC dialog (AoLooks rows) and the chosen answer ----
         string kind = null, text = ""; Identity target = m.Identity;
         var a = m as KnuBotAppendTextMessage; var l = m as KnuBotAnswerListMessage;

@@ -27,8 +27,8 @@ It is made for the official Anarchy Online servers.
    up once.
 
 Results go to `results\<date-time>\` next to the exe: `npc-looks.tsv`, `npc-sightings.tsv`,
-`npc-dialogs.tsv`, `npc-paths.tsv`, `npc-corpses.tsv`, `npc-loot.tsv`, `npc-vendors.tsv`, `npc-combat.tsv`
-and `summary.txt`. The raw recording in `recordings\` is your own network traffic. Don't share it; the tool
+`npc-dialogs.tsv`, `npc-paths.tsv`, `npc-corpses.tsv`, `npc-loot.tsv`, `npc-vendors.tsv`, `npc-combat.tsv`,
+`npc-weapons.tsv` and `summary.txt`. The raw recording in `recordings\` is your own network traffic. Don't share it; the tool
 offers to delete it.
 
 ## Live preview (optional)
@@ -59,8 +59,14 @@ The server sends one step at a time, so only the branches you click are recorded
 dialogue, talk to the NPC again and pick the other answers; the rows of all visits can be merged.
 NPC text can contain your own character's name: remove it before you share the file.
 
+## Weapons
+
+`npc-weapons.tsv` has one row per weapon an NPC carries, as the server sends it: the NPC, the item id
+and its high id, and the QL. Player weapons are never written.
+
 ## Changes
 
+- **v1.3:** NPC weapons (`npc-weapons.tsv`).
 - **v1.2:** dialogs work on the current servers. The NPC text and the answer you picked used to be
   missing, because their message layouts changed. The answer is now found even when a packet of your
   own side was missed.
