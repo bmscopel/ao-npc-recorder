@@ -31,6 +31,24 @@ Results go to `results\<date-time>\` next to the exe: `npc-looks.tsv`, `npc-sigh
 and `summary.txt`. The raw recording in `recordings\` is your own network traffic. Don't share it; the tool
 offers to delete it.
 
+## Live preview (optional)
+
+Tick **Live preview** to see results while you still play. Every minute the tool reads what has arrived so far
+and writes it to `results\live\` (same files as above). The full recording still comes from pktmon when you stop;
+use that one for your final results, not `results\live`, so no NPC is counted twice.
+
+The live preview listens with a Windows raw socket. Windows Firewall only passes it the incoming traffic (what the
+game server sends) when the program is allowed in. When you tick the box, the tool asks first and then adds one
+inbound rule, `AO NPC Recorder (live preview)`, for this exe only. The rule is removed when you clear the box or
+close the window. The tool opens no port and sends nothing. To remove the rule by hand (as administrator):
+
+```
+netsh advfirewall firewall delete rule name="AO NPC Recorder (live preview)"
+```
+
+NPCs that were already on screen before the preview started are not sent again: change zone or log out to the
+character screen and back in.
+
 ## Build
 
 You need Windows and any .NET SDK, which is used only for its C# compiler. The exe targets the
@@ -44,7 +62,8 @@ The output is `bin\AO NPC Recorder.exe`.
 
 ## Source
 
-- `src/Recorder.cs`: the window, the pktmon start/stop and the automatic mode.
+- `src/Recorder.cs`: the window, the pktmon start/stop, the automatic mode and the live preview.
+- `src/LiveCap.cs`: the live preview's raw-socket copy of the traffic (pcapng).
 - `src/AoScout.cs`: the reader. It walks the pcapng, rebuilds the TCP streams, inflates
   zlib, splits AO frames and decodes them.
 - `third_party/AOtomation.Messaging`: the SmokeLounge AOtomation.Messaging library (WTFPL, see `COPYING`),
