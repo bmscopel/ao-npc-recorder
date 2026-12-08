@@ -49,6 +49,23 @@ netsh advfirewall firewall delete rule name="AO NPC Recorder (live preview)"
 NPCs that were already on screen before the preview started are not sent again: change zone or log out to the
 character screen and back in.
 
+## Dialogs
+
+Open an NPC's chat window and click answers as usual. `npc-dialogs.tsv` gets one row per step:
+`open`, `text` (what the NPC says), `options` (the numbered answers shown), `chosen` (the one you picked)
+and `close`.
+
+The server sends one step at a time, so only the branches you click are recorded. To get a whole
+dialogue, talk to the NPC again and pick the other answers; the rows of all visits can be merged.
+NPC text can contain your own character's name: remove it before you share the file.
+
+## Changes
+
+- **v1.2:** dialogs work on the current servers. The NPC text and the answer you picked used to be
+  missing, because their message layouts changed. The answer is now found even when a packet of your
+  own side was missed.
+- **v1.1:** optional live preview.
+
 ## Build
 
 You need Windows and any .NET SDK, which is used only for its C# compiler. The exe targets the

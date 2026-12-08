@@ -31,7 +31,7 @@ static class AoScout
 {
     static readonly CultureInfo Inv = CultureInfo.InvariantCulture;
     static readonly byte[] Init = { 0xdf, 0xdf, 0x7f, 0x00, 0x00, 0x01, 0x00, 0x10 };   // compression start
-    const uint Scfu = 0x271B3A6B, Corpse = 0x4f474e05, KnuAnswer = 0x2103247d;
+    const uint Scfu = 0x271B3A6B, Corpse = 0x4f474e05, KnuAnswer = 0x2103247d, KnuText = 0x5D70532A;
 
     class Seg { public uint Seq; public byte[] Data; public long Ts; }
     class Stream_ { public List<Seg> Segs = new List<Seg>(); public uint? Syn; }
@@ -371,19 +371,25 @@ static class AoScout
             foreach (var kv in all)
             {
                 var j = Join(kv.Value);
-                if (j.Data.Length < 16) continue;
-                byte[] b = LooksWs(j.Data) ? Unwrap(j).Data : j.Data;
+                if (kv.Value.Segs.Count == 0) continue;
                 // the server half: the side with the lower (service) port, or one that starts like an AO server stream
                 int sp = int.Parse(kv.Key.Split('>')[0].Split(':')[1]), dp = int.Parse(kv.Key.Split('>')[1].Split(':')[1]);
-                if (sp < dp) { if (b.Length > 1000) serverKeys.Add(kv.Key); continue; }
+                if (sp < dp) { if (j.Data.Length >= 16 && (LooksWs(j.Data) ? Unwrap(j).Data : j.Data).Length > 1000) serverKeys.Add(kv.Key); continue; }
                 // a client half: AO frames among other traffic; only dialogue answers are read, by scanning
-                var jj = LooksWs(j.Data) ? Unwrap(j) : j;
+                // read packet by packet: an answer is one small frame inside one packet, and a missed outbound packet must not hide the rest
+                // (always both: a short plain half can pass the WebSocket test by chance; masked WebSocket packets hold no plain frames, so nothing is counted twice)
+                var halves = kv.Value.Segs.Select(g => new Joined { Data = g.Data, Off = new List<long> { 0 }, Ts = new List<long> { g.Ts } }).ToList();
+                if (j.Data.Length >= 16 && LooksWs(j.Data)) halves.Add(Unwrap(j));
+                foreach (var jj in halves)
+                {
                 byte[] c = jj.Data;
                 for (int o = 0; o + 28 <= c.Length; o++)
                 {
                     if (U32(c, o + 16, false) != KnuAnswer || Be16(c, o + 2) != 10) continue;
                     int sz = Be16(c, o + 6);
                     if (sz < 28 || o + sz > c.Length) continue;
+                    // current AO: 28-byte head, byte, short, Identity target, int answer (0-based); the library's layout does not match
+                    if (sz == 43) { answers.Add(Tuple.Create(TimeAt(jj.Off, jj.Ts, o), (int)U32(c, o + 35, false), (int)U32(c, o + 39, false))); continue; }
                     try
                     {
                         var m = ser.Deserialize(new MemoryStream(c, o, sz));
@@ -392,8 +398,10 @@ static class AoScout
                     }
                     catch (Exception) { }
                 }
+                }
             }
 
+            if (Environment.GetEnvironmentVariable("AOSCOUT_DEBUG") != null) foreach (var x in answers) Console.WriteLine("answer " + Time(x.Item1) + " npc " + x.Item2 + " #" + x.Item3);
             foreach (string key in serverKeys)
             {
                 var j = Join(all[key]);
@@ -429,7 +437,7 @@ static class AoScout
                         {
                             N3Message m = null;
                             try { var msg = ser.Deserialize(new MemoryStream(b, i, size)); m = msg == null ? null : msg.Body as N3Message; }
-                            catch (Exception) { if (kind == Scfu) bad++; }
+                            catch (Exception) { if (kind == Scfu) bad++; } if (m == null && kind == KnuText) m = ParseKnuText(b, i, size); if (m == null && Environment.GetEnvironmentVariable("AOSCOUT_UNKNOWN") != null) Count(counts, "?0x" + kind.ToString("X8") + "@" + Be16(b, i + 2)); if (m == null && Environment.GetEnvironmentVariable("AOSCOUT_DUMP") == kind.ToString("X8")) Console.WriteLine("DUMP " + BitConverter.ToString(b, i, Math.Min(size, 400)));
                             if (m != null)
                             {
                                 Count(counts, m.GetType().Name.Replace("Message", ""));
@@ -489,6 +497,21 @@ static class AoScout
         int old; cnt.TryGetValue(v, out old); cnt[v] = old + 1;
     }
 
+    // KnuBotAppendText on current AO ends right after the text (no trailing int), so the library's layout fails: read it by hand.
+    // after the 28-byte frame head: byte, short, Identity target (type, instance), int, Int32 length, Latin-1 text
+    static N3Message ParseKnuText(byte[] b, int i, int size)
+    {
+        if (size < 47) return null;
+        int len = (int)U32(b, i + 43, false);
+        if (len < 0 || 47 + len > size) return null;
+        return new KnuBotAppendTextMessage {
+            Identity = new Identity { Type = (IdentityType)(int)U32(b, i + 20, false), Instance = (int)U32(b, i + 24, false) },
+            Unknown1 = (short)Be16(b, i + 29),
+            Target = new Identity { Type = (IdentityType)(int)U32(b, i + 31, false), Instance = (int)U32(b, i + 35, false) },
+            Unknown2 = (int)U32(b, i + 39, false),
+            Text = Encoding.GetEncoding(28591).GetString(b, i + 47, len) };
+    }
+
     static void Other(N3Message m, string rec, string t, string stream, int order, MessageSerializer ser, StringBuilder dialog, StringBuilder paths,
         StringBuilder loot, StringBuilder vendors, StringBuilder combat, Dictionary<int, Tuple<long, string[]>> lastOptions,
         List<Tuple<long, int, int>> answers, ref int dlg)
@@ -512,8 +535,8 @@ static class AoScout
             Tuple<long, string[]> lo;
             if (kind != "options" && lastOptions.TryGetValue(npc, out lo))
             {
-                // the server's times are per inflated chunk (coarse), so an answer up to 5 s before the options still counts
-                var ans = answers.Where(x => x.Item2 == npc && x.Item1 >= lo.Item1 - 5000000).OrderBy(x => x.Item1).FirstOrDefault();
+                // the server's times are per inflated chunk (coarse, seen up to ~12 s off), so take this NPC's next unused answer within 60 s, in order
+                var ans = answers.Where(x => x.Item2 == npc && Math.Abs(x.Item1 - lo.Item1) <= 60000000).OrderBy(x => x.Item1).FirstOrDefault();
                 if (ans != null && ans.Item3 >= 0 && ans.Item3 < lo.Item2.Length)
                 {
                     dialog.AppendFormat(Inv, "{0}\t{1}\t{2}\tchosen\t{3}\t{4}\t{5}\t{6}\n", rec, stream, order, npc, name ?? "", (ans.Item3 + 1) + ") " + San(lo.Item2[ans.Item3]), Time(ans.Item1));
