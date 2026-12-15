@@ -1,4 +1,4 @@
-// AoScout: reads pcapng recordings of this PC's own Anarchy Online traffic and writes what the server sent about
+﻿// AoScout: reads pcapng recordings of this PC's own Anarchy Online traffic and writes what the server sent about
 // NPCs. It is a superset of npc-looks' AoLooks (same three files, same columns first) and adds:
 //   - a time on every row (the capture time of the packet that carried it), and both directions of each connection;
 //   - extra look and state fields per sighting: side, breed, sex, fatness, health, NPC family, pet type, robe,
@@ -314,6 +314,7 @@ static class AoScout
     // recording, playfield, owner instance, item id (702), high id (703), QL (701), item instance, time; one row per item instance
     class WRow { public string Rec, Time; public int Pf, Owner, Lo, Hi, Ql, Inst; }
     static readonly List<WRow> WeaponRows = new List<WRow>();
+    static readonly List<string[]> NaturalRows = new List<string[]>();   // rec, pf, instance, time, weapons
     static readonly Dictionary<int, int> NpcPlayfield = new Dictionary<int, int>();
     static readonly Dictionary<int, string> CorpseOf = new Dictionary<int, string>();   // corpse instance -> "deadInstance\tname"
     static int curPf;
@@ -338,7 +339,7 @@ static class AoScout
         var ser = new MessageSerializer();
 
         // AoLooks' columns first, new ones after
-        var sight = new StringBuilder("recording\tplayfield\tx\ty\tz\tinstance\tname\tlevel\tmonsterdata\tscale\thead\ttextures\tmeshes\ttime\tside\tbreed\tsex\tfatness\trace\thealth\thealth_max\tfamily\tpet_type\trobe\tmove_mode\trun_speed\tnatural_weapons\n");
+        var sight = new StringBuilder("recording\tplayfield\tx\ty\tz\tinstance\tname\tlevel\tmonsterdata\tscale\thead\ttextures\tmeshes\ttime\tside\tbreed\tsex\tfatness\trace\thealth\thealth_max\tfamily\tpet_type\trobe\tmove_mode\trun_speed\tnatural_weapons\ttexture_overrides\n");
         var dialog = new StringBuilder("recording\tstream\torder\tkind\tnpc_instance\tnpc_name\ttext\ttime\n");
         var paths = new StringBuilder("recording\ttime\tplayfield\tinstance\tname\tkind\tmode\tx\ty\tz\tpoints\n");
         var corpses = new StringBuilder("recording\ttime\tplayfield\tcorpse_instance\tdead_instance\tdead_name\tcat_mesh\tscale\tbreed\tsex\tstats\n");
@@ -473,6 +474,15 @@ static class AoScout
             wsb.AppendFormat(Inv, "{0}\t{1}\t{2}\t{3}\t{4}\t{5}\t{6}\t{7}\t{8}\n", w.Rec, w.Pf, w.Owner, San(wn), w.Lo, w.Hi, w.Ql, w.Inst, w.Time);
         }
         File.WriteAllText(Path.Combine(outDir, "npc-weapons.tsv"), wsb.ToString(), new UTF8Encoding(false));
+        var nat = new StringBuilder("recording\tplayfield\tnpc_instance\tnpc_name\tnatural_weapons\ttime\n");
+        var nseen = new HashSet<string>();
+        foreach (var w in NaturalRows)
+        {
+            int own = int.Parse(w[2], Inv); string wn;
+            if (Players.Contains(own) || !NpcName.TryGetValue(own, out wn) || !nseen.Add(w[0] + "|" + w[2] + "|" + w[4])) continue;
+            nat.AppendFormat(Inv, "{0}\t{1}\t{2}\t{3}\t{4}\t{5}\n", w[0], w[1], w[2], San(wn), w[4], w[3]);
+        }
+        File.WriteAllText(Path.Combine(outDir, "npc-natural-weapons.tsv"), nat.ToString(), new UTF8Encoding(false));
         File.WriteAllText(Path.Combine(outDir, "npc-paths.tsv"), paths.ToString(), new UTF8Encoding(false));
         File.WriteAllText(Path.Combine(outDir, "npc-corpses.tsv"), corpses.ToString(), new UTF8Encoding(false));
         File.WriteAllText(Path.Combine(outDir, "npc-loot.tsv"), loot.ToString(), new UTF8Encoding(false));
@@ -488,6 +498,9 @@ static class AoScout
 
     static void Count(SortedDictionary<string, int> c, string k) { int v; c.TryGetValue(k, out v); c[k] = v + 1; }
 
+    // a material name as sent: trailing spaces matter, so only the zero padding and the column separators go
+    static string Mat(string m) { return (m ?? "").TrimEnd('\0').Replace('\t', ' ').Replace('|', ' ').Replace('\r', ' ').Replace('\n', ' '); }
+
     static void Sighting(SimpleCharFullUpdateMessage s, string rec, string t, StringBuilder sight, Dictionary<string, Dictionary<string, int>> looks)
     {
         string name = San(s.Name);
@@ -495,18 +508,21 @@ static class AoScout
         if (s.PlayfieldId.HasValue) { curPf = s.PlayfieldId.Value; NpcPlayfield[s.Identity.Instance] = curPf; }
         string tex = s.Textures == null ? "" : string.Join("|", s.Textures.Select(x => x.Place + ":" + x.Id).ToArray());
         string mesh = s.Meshes == null ? "" : string.Join("|", s.Meshes.Select(x => x.Position + ":" + x.Id + ":" + x.OverrideTextureId + ":" + x.Layer).ToArray());
+        // the second texture list, by material name: clothes of humans (arms, legs, body, hands, feet) and skins of monsters.
+        // "textures" is often all zero while the real outfit is here. material:texture:unknown1:unknown2, names kept exact
+        string over = s.TextureOverrides == null ? "" : string.Join("|", s.TextureOverrides.Select(x => Mat(x.Material) + ":" + x.Texture + ":" + x.Unknown1 + ":" + x.Unknown2).ToArray());
         var c = s.Coordinates;
         uint av = s.Appearance == null ? 0 : s.Appearance.Value;
         var ni = s.CharacterInfo as SimpleNpcInfo;
         bool hasMs = s.Unknown1 != null && s.Unknown1.Length >= 13;
         string weapons = s.AttackWeapons == null ? "" : string.Join("|", s.AttackWeapons.Select(x => x.Unknown1 + ":" + x.Unknown2 + ":" + x.Unknown3 + ":" + x.Unknown4).ToArray());
-        sight.AppendFormat(Inv, "{0}\t{1}\t{2}\t{3}\t{4}\t{5}\t{6}\t{7}\t{8}\t{9}\t{10}\t{11}\t{12}\t{13}\t{14}\t{15}\t{16}\t{17}\t{18}\t{19}\t{20}\t{21}\t{22}\t{23}\t{24}\t{25}\t{26}\n",
+        sight.AppendFormat(Inv, "{0}\t{1}\t{2}\t{3}\t{4}\t{5}\t{6}\t{7}\t{8}\t{9}\t{10}\t{11}\t{12}\t{13}\t{14}\t{15}\t{16}\t{17}\t{18}\t{19}\t{20}\t{21}\t{22}\t{23}\t{24}\t{25}\t{26}\t{27}\n",
             rec, s.PlayfieldId, c == null ? "0" : F(c.X), c == null ? "0" : F(c.Y), c == null ? "0" : F(c.Z), s.Identity.Instance, name, s.Level,
             s.MonsterData, s.MonsterScale, s.HeadMesh, tex, mesh, t,
             av & 7, (av >> 5) & 7, (av >> 8) & 3, (av >> 3) & 3, av >> 10, s.Health - s.HealthDamage, s.Health,
             ni == null ? "" : ni.Family.ToString(Inv), ni == null ? "" : ni.UnknownData.ToString(Inv), s.VisibleTitle,
-            hasMs ? s.Unknown1[12].ToString(Inv) : "", s.RunSpeedBase, weapons);
-        string k = name + "\t" + s.MonsterData, v = s.HeadMesh + "\t" + tex + "\t" + mesh + "\t" + s.MonsterScale;
+            hasMs ? s.Unknown1[12].ToString(Inv) : "", s.RunSpeedBase, weapons, over);
+        string k = name + "\t" + s.MonsterData, v = s.HeadMesh + "\t" + tex + "\t" + mesh + "\t" + s.MonsterScale + "\t" + over;
         Dictionary<string, int> cnt; if (!looks.TryGetValue(k, out cnt)) looks[k] = cnt = new Dictionary<string, int>();
         int old; cnt.TryGetValue(v, out old); cnt[v] = old + 1;
     }
@@ -532,6 +548,13 @@ static class AoScout
     {
         int pf = curPf;
         // ---- NPC weapons: the server sends each carried weapon item (owner, template ids 702/703, QL 701) ----
+        var sw = m as SpecialAttackWeaponMessage;
+        if (sw != null)
+        {
+            if (sw.Specials != null && sw.Specials.Length > 0)
+                NaturalRows.Add(new[] { rec, "" + pf, "" + sw.Identity.Instance, t, string.Join("|", sw.Specials.Select(x => x.Unknown1 + ":" + x.Unknown2 + ":" + x.Unknown3 + ":" + San(x.Unknown4)).ToArray()) });
+            return;
+        }
         var wi = m as WeaponItemFullUpdateMessage;
         if (wi != null)
         {
@@ -673,7 +696,7 @@ static class AoScout
     {
         var o = new StringBuilder();
         o.Append("# NPC looks decoded from SimpleCharFullUpdate in own-traffic recordings (AoScout). key = |name; one look per\n");
-        o.Append("# name and body, the most seen. texN = place N (0 hands,1 body,2 feet,3 arms,4 legs); mesh = pos:mesh:override:layer.\n");
+        o.Append("# name and body, the most seen. texN = place N (0 hands,1 body,2 feet,3 arms,4 legs); mesh = pos:mesh:override:layer; override = material:texture:unknown1:unknown2.\n");
         o.Append("key\tstat\tvalue\tsource\n");
         foreach (var kv in looks.OrderBy(x => x.Key, StringComparer.Ordinal))
         {
@@ -688,6 +711,7 @@ static class AoScout
             { string[] tv = t.Split(':'); if (tv[1] != "0") o.AppendFormat("{0}\ttex{1}\t{2}\t{3}\n", key, tv[0], tv[1], src); }
             foreach (string m in p[2].Split(new[] { '|' }, StringSplitOptions.RemoveEmptyEntries))
                 if (m != "0:0:0:4") o.AppendFormat("{0}\tmesh\t{1}\t{2}\n", key, m, src);
+            foreach (string v in p[4].Split(new[] { '|' }, StringSplitOptions.RemoveEmptyEntries)) o.AppendFormat("{0}\toverride\t{1}\t{2}\n", key, v, src);
         }
         File.WriteAllText(path, o.ToString(), new UTF8Encoding(false));
     }

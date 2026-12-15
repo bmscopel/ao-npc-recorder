@@ -28,7 +28,7 @@ It is made for the official Anarchy Online servers.
 
 Results go to `results\<date-time>\` next to the exe: `npc-looks.tsv`, `npc-sightings.tsv`,
 `npc-dialogs.tsv`, `npc-paths.tsv`, `npc-corpses.tsv`, `npc-loot.tsv`, `npc-vendors.tsv`, `npc-combat.tsv`,
-`npc-weapons.tsv` and `summary.txt`. The raw recording in `recordings\` is your own network traffic. Don't share it; the tool
+`npc-weapons.tsv`, `npc-natural-weapons.tsv` and `summary.txt`. The raw recording in `recordings\` is your own network traffic. Don't share it; the tool
 offers to delete it.
 
 ## Live preview (optional)
@@ -59,13 +59,26 @@ The server sends one step at a time, so only the branches you click are recorded
 dialogue, talk to the NPC again and pick the other answers; the rows of all visits can be merged.
 NPC text can contain your own character's name: remove it before you share the file.
 
+## Clothes
+
+The server sends an NPC's textures in two lists, and the outfit can be in either one:
+
+- `textures` in `npc-sightings.tsv`: `place:texture`. All zeros here does not mean the NPC wears nothing.
+- `texture_overrides` in `npc-sightings.tsv`, and the `override` rows in `npc-looks.tsv`:
+  `material:texture:unknown1:unknown2`. Material names are kept exactly as sent, including trailing spaces.
+
 ## Weapons
 
 `npc-weapons.tsv` has one row per weapon an NPC carries, as the server sends it: the NPC, the item id
 and its high id, and the QL. Player weapons are never written.
 
+`npc-natural-weapons.tsv` has the attack sets of monsters, which the server sends in a message of their own.
+
 ## Changes
 
+- **After v1.3** (in the source, no release yet): the second clothes list (`texture_overrides`) and monster
+  attack sets (`npc-natural-weapons.tsv`). Versions up to v1.3 drop both, so NPCs can look undressed in their
+  results. The raw recording has them: if you kept it, read it again with the new build.
 - **v1.3:** NPC weapons (`npc-weapons.tsv`).
 - **v1.2:** dialogs work on the current servers. The NPC text and the answer you picked used to be
   missing, because their message layouts changed. The answer is now found even when a packet of your
