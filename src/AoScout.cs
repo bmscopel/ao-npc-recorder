@@ -371,7 +371,7 @@ static class AoScout
                 try { ReadPcapng(part, all); } catch (Exception e) { Console.WriteLine("{0}: cannot read ({1})", part, e.Message); }
 
             // client answers per connection, read first so the server side can be matched by time
-            var answers = new List<Tuple<long, int, int>>();   // time, npc instance, answer index
+            var answers = new List<Tuple<long, int, int, int>>();   // time, npc instance, answer index, packet number
             var serverKeys = new List<string>();
             foreach (var kv in all)
             {
@@ -394,12 +394,12 @@ static class AoScout
                     int sz = Be16(c, o + 6);
                     if (sz < 28 || o + sz > c.Length) continue;
                     // current AO: 28-byte head, byte, short, Identity target, int answer (0-based); the library's layout does not match
-                    if (sz == 43) { answers.Add(Tuple.Create(TimeAt(jj.Off, jj.Ts, o), (int)U32(c, o + 35, false), (int)U32(c, o + 39, false))); continue; }
+                    if (sz == 43) { AddAnswer(answers, TimeAt(jj.Off, jj.Ts, o), (int)U32(c, o + 35, false), (int)U32(c, o + 39, false), Be16(c, o)); continue; }
                     try
                     {
                         var m = ser.Deserialize(new MemoryStream(c, o, sz));
                         var an = m == null ? null : m.Body as KnuBotAnswerMessage;
-                        if (an != null) answers.Add(Tuple.Create(TimeAt(jj.Off, jj.Ts, o), an.Target.Instance, an.Answer));
+                        if (an != null) AddAnswer(answers, TimeAt(jj.Off, jj.Ts, o), an.Target.Instance, an.Answer, Be16(c, o));
                     }
                     catch (Exception) { }
                 }
@@ -501,6 +501,16 @@ static class AoScout
     // a material name as sent: trailing spaces matter, so only the zero padding and the column separators go
     static string Mat(string m) { return (m ?? "").TrimEnd('\0').Replace('\t', ' ').Replace('|', ' ').Replace('\r', ' ').Replace('\n', ' '); }
 
+    // The same client packet can be captured twice (a resend, or left-over bytes in a later segment). The client numbers its
+    // packets (first two bytes), so one number to one NPC is one answer: keep the later copy. A copy counted twice would
+    // push every following answer one step off.
+    static void AddAnswer(List<Tuple<long, int, int, int>> answers, long ts, int npc, int answer, int number)
+    {
+        int k = answers.FindIndex(x => x.Item2 == npc && x.Item4 == number && Math.Abs(x.Item1 - ts) <= 60000000);
+        if (k < 0) answers.Add(Tuple.Create(ts, npc, answer, number));
+        else if (ts >= answers[k].Item1) answers[k] = Tuple.Create(ts, npc, answer, number);
+    }
+
     static void Sighting(SimpleCharFullUpdateMessage s, string rec, string t, StringBuilder sight, Dictionary<string, Dictionary<string, int>> looks)
     {
         string name = San(s.Name);
@@ -544,7 +554,7 @@ static class AoScout
 
     static void Other(N3Message m, string rec, string t, string stream, int order, MessageSerializer ser, StringBuilder dialog, StringBuilder paths,
         StringBuilder loot, StringBuilder vendors, StringBuilder combat, Dictionary<int, Tuple<long, string[]>> lastOptions,
-        List<Tuple<long, int, int>> answers, ref int dlg)
+        List<Tuple<long, int, int, int>> answers, ref int dlg)
     {
         int pf = curPf;
         // ---- NPC weapons: the server sends each carried weapon item (owner, template ids 702/703, QL 701) ----

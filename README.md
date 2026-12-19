@@ -74,11 +74,27 @@ and its high id, and the QL. Player weapons are never written.
 
 `npc-natural-weapons.tsv` has the attack sets of monsters, which the server sends in a message of their own.
 
+## Read an old recording again
+
+The window has no button for this. In Windows PowerShell, in the folder of the exe, with your recording's folder name in the
+last line:
+
+```powershell
+$exe = (Resolve-Path 'AO NPC Recorder.exe').Path
+$main = [Reflection.Assembly]::LoadFile($exe).GetType('AoScout').GetMethod('Main', [Reflection.BindingFlags]'Static,NonPublic')
+$main.Invoke($null, @(, [string[]]@("$PWD\results\reread", "$PWD\recordings\<date-time>")))
+```
+
+The new files go to `results\reread\`. It needs no administrator rights.
+
 ## Changes
 
 - **After v1.3** (in the source, no release yet): the second clothes list (`texture_overrides`) and monster
   attack sets (`npc-natural-weapons.tsv`). Versions up to v1.3 drop both, so NPCs can look undressed in their
-  results. The raw recording has them: if you kept it, read it again with the new build.
+  results. The raw recording has them: if you kept it, read it again with the new build
+  (see above).
+  Also fixed: `chosen` rows in `npc-dialogs.tsv` could name the wrong answer, because a client packet captured
+  twice was counted twice and moved the later answers one step. Read old recordings again to correct them.
 - **v1.3:** NPC weapons (`npc-weapons.tsv`).
 - **v1.2:** dialogs work on the current servers. The NPC text and the answer you picked used to be
   missing, because their message layouts changed. The answer is now found even when a packet of your
