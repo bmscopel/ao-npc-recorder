@@ -89,6 +89,9 @@ The new files go to `results\reread\`. It needs no administrator rights.
 
 ## Changes
 
+- **v1.5:** packet times are right again. Versions up to v1.4 could stamp messages up to many seconds
+  late, in blocks, so waits, combat pace and other timings read from them were wrong. The messages
+  themselves were complete. If you kept the raw recordings, read them again with this version (see above).
 - **v1.4:** the second clothes list (`texture_overrides`) and monster attack sets (`npc-natural-weapons.tsv`).
   Versions up to v1.3 drop both, so NPCs can look undressed in their results. Also fixed: `chosen` rows in
   `npc-dialogs.tsv` could name the wrong answer, because a client packet captured twice was counted twice and

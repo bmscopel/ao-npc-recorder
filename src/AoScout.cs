@@ -266,12 +266,14 @@ static class AoScout
             }
             using (var ds = new DeflateStream(input, CompressionMode.Decompress))
             {
-                var buf = new byte[4096]; int n; long skip = k < 0 ? 32768 : 0;
+                // One byte a read: DeflateStream (.NET Framework) only returns once the buffer asked for is full,
+                // so a bigger one stamped up to 4 KB of messages with the time of the last packet in it.
+                var buf = new byte[1]; int n; long skip = k < 0 ? 32768 : 0;
                 while ((n = ds.Read(buf, 0, buf.Length)) > 0)
                 {
                     int from = 0;
                     if (skip > 0) { int s = (int)Math.Min(skip, n); skip -= s; from = s; if (from >= n) continue; }
-                    o.Off.Add(ms.Length); o.Ts.Add(src.CurrentTs);
+                    if (o.Ts.Count == 0 || o.Ts[o.Ts.Count - 1] != src.CurrentTs) { o.Off.Add(ms.Length); o.Ts.Add(src.CurrentTs); }
                     ms.Write(buf, from, n - from);
                 }
             }
